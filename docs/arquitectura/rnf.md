@@ -1,48 +1,49 @@
-# Requerimientos no funcionales
+# Requerimientos no funcionales de EventoYa
 
-Pico real de EventoYa: 5.000 personas intentan comprar 500 boletas en 60 segundos, 3 veces al ano. Reemplaza la version anterior (200 usuarios, "reservar un evento").
+Pico de referencia: 5.000 compradores intentando comprar 500 boletas en 60 segundos, tres veces al ano. El pico ocurre dentro de una ventana de venta de 4 h (confirmar).
 
 ## Bases de calculo (confirmar con el grupo)
 
-- 5.000 personas, 500 boletas, ventana de 60 s.
-- Cada persona hace 1 intento de reserva y refresca 12 veces por minuto (una cada 5 s). Cada refresco lee la lista de eventos y la disponibilidad.
-- Latencia objetivo de escritura: 0,4 s. Latencia supuesta de la pasarela de pago: 2 s.
+- 5.000 personas, 500 boletas, ventana de pico de 60 s.
+- Cada persona hace 1 intento de reserva y refresca 12 veces por minuto. Cada refresco lee la lista de eventos y la disponibilidad.
+- Latencia objetivo de reserva: 0,5 s. Latencia supuesta de la pasarela de pago: 2 s.
 
 ## Seis estimaciones de carga
 
 | # | Estimacion | Calculo | Resultado |
 |---|------------|---------|-----------|
-| 1 | Intentos de reserva | 5.000 / 60 s | 83 por segundo (promedio; el arranque de la venta sera mas brusco) |
-| 2 | Lecturas | 5.000 x 12 / 60 s = 1.000 refrescos/s, y cada uno hace 2 lecturas | 2.000 por segundo: 1.000 a Redis (lista) y 1.000 a PostgreSQL (disponibilidad) |
-| 3 | Resultado de las reservas | 500 boletas frente a 5.000 intentos | 500 exitosas y 4.500 rechazadas con 409 (90 %) |
-| 4 | Compras a procesar | Una por boleta, mas reintentos | Maximo 500 (8,3 por segundo si todas caen en 60 s) |
-| 5 | Solicitudes simultaneas de escritura (Ley de Little) | 83 por segundo x 0,4 s | Unas 33 en vuelo a la vez |
+| 1 | Intentos de reserva | 5.000 / 60 s | 83 por segundo (promedio; el arranque sera mas brusco) |
+| 2 | Lecturas | 5.000 x 12 / 60 s = 1.000 refrescos/s, con 2 lecturas cada uno | 2.000 por segundo: 1.000 a Redis (lista) y 1.000 a PostgreSQL (disponibilidad) |
+| 3 | Resultado de las reservas | 500 boletas frente a 5.000 intentos | 500 exitosas y 4.500 rechazadas (90 %) |
+| 4 | Compras a procesar | Una por boleta, mas reintentos | Maximo 500 (8,3 por segundo si caen en 60 s) |
+| 5 | Solicitudes de escritura en vuelo (Ley de Little) | 83 por segundo x 0,5 s | Unas 42 a la vez |
 | 6 | Trabajadores de pago | 8,3 compras/s x 2 s de pasarela | 17 trabajadores concurrentes |
 
 ## Ocho requerimientos no funcionales
 
 | # | Atributo | Metrica | Umbral | Condicion de carga | Verificacion | Consecuencia si no se cumple |
 |---|----------|---------|--------|--------------------|--------------|------------------------------|
-| 1 | Consistencia | Boletas vendidas por encima de la capacidad | 0 (jamas mas de 500) | 5.000 compradores simultaneos contra 500 boletas | Prueba de carga y consulta de conteo en PostgreSQL | Sobreventa y reclamos |
-| 2 | Idempotencia | Cobros por compra reintentada | Exactamente 1 | Misma Idempotency-Key repetida varias veces | Prueba de reintentos | Doble cobro |
-| 3 | Rendimiento de lectura | p95 de GET /eventos | < 200 ms (confirmar) | 1.000 lecturas por segundo desde cache | Prueba de carga | Pagina lenta y abandono |
-| 4 | Rendimiento de reserva | p95 de POST /eventos/:id/reservas | < 400 ms | 83 intentos por segundo | Prueba de carga | El comprador abandona la reserva |
-| 5 | Confirmacion asincrona | Tiempo hasta ver boleta confirmada tras pagar | 95 % en <= 10 s | 500 compras en 60 s, 17 trabajadores | Prueba de carga y consulta GET /compras/:id | Comprador sin certeza de su compra |
-| 6 | Disponibilidad en la venta | Disponibilidad durante la ventana de venta | >= 99,9 % (confirmar) | Ventana de 60 s con capacidad ya encendida | Monitoreo durante la venta | Venta fallida y perdida de confianza |
-| 7 | Seguridad | Base de datos y Redis alcanzables desde fuera; intentos fallidos de login | 0 puertos publicados; <= 5 intentos por usuario | Siempre | Test-NetConnection y auditoria | Fuga de datos y bloqueo de cuentas |
-| 8 | Capacidad programada | Capacidad del pico encendida antes de la apertura | Al menos 15 min antes (confirmar) | Cada una de las 3 ventas anuales | Lista de verificacion previa a la venta (ADR 001) | La instancia llega tarde y el pico ya termino |
+| RNF-01 | Rendimiento | p95 de POST /eventos/:id/reservas; p95 de GET /eventos; tiempo hasta ver la compra confirmada | < 500 ms (confirmar); < 200 ms (confirmar); 95 % en <= 10 s (confirmar) | 5.000 usuarios concurrentes durante el pico de 60 s | Prueba de carga (k6, confirmar) | El comprador abandona y se pierden ventas |
+| RNF-02 | Consistencia e idempotencia | Boletas vendidas por encima de la capacidad; cobros por compra reintentada | 0 (maximo 500 ventas confirmadas); exactamente 1 cobro | 5.000 intentos simultaneos contra 500 boletas; misma Idempotency-Key repetida | Prueba de carga, conteo en PostgreSQL y prueba de reintentos | Sobreventa, doble cobro y reclamos |
+| RNF-03 | Disponibilidad | Porcentaje de tiempo disponible | 99,5 % en la ventana de venta (hasta 72 s de caida en 4 h); 95 % mensual fuera de ella (confirmar) | Ventana de venta de 4 h, tres veces al ano | Monitoreo con Prometheus (confirmar) | Se pierde la venta del evento |
+| RNF-04 | Escalabilidad | Factor de crecimiento soportado | 2 x (10.000 compradores y 1.000 boletas) (confirmar) | Pico duplicado | Prueba de carga con mas replicas | No se pueden hacer eventos mas grandes |
+| RNF-05 | Seguridad | Puertos de base de datos y Redis alcanzables desde internet; secretos en el repositorio | 0 y 0 | Sistema desplegado en AWS | Test-NetConnection, revision del repositorio y de las reglas de red | Fuga de datos de compradores |
+| RNF-06 | Recuperacion | Tiempo de restablecimiento (RTO) y perdida maxima de datos (RPO) | RTO <= 30 min y RPO <= 1 h (confirmar frecuencia del respaldo) | Perdida de la base de datos | Restaurar un respaldo y verificar los datos (evidencias/respaldo_restauracion.md) | Ventas perdidas sin forma de reconstruirlas |
+| RNF-07 | Costo | Costo mensual de la infraestructura | <= 50 USD (confirmar) | Siempre encendido (38,79 USD estimados, confirmar contra evidencias/costos-escenario-A.pdf) y escalado programado (ADR 001, cifra pendiente) | Calculadora de AWS y factura | Se agotan los creditos de la cuenta |
+| RNF-08 | Observabilidad | Tiempo para detectar un incidente | <= 2 min | Una replica de la API caida | Detener una replica y medir el tiempo hasta la alerta | Se descubre la caida por los compradores |
 
-## Escenario completo: sobreventa
+## Escenario completo (RNF-02)
 
-- **Fuente:** 5.000 compradores desde navegadores distintos
-- **Estimulo:** Intentan reservar la misma boleta a la vez
-- **Artefacto:** Reserva atomica en PostgreSQL
-- **Entorno:** Pico de 60 s con 500 boletas y capacidad ya encendida
-- **Respuesta:** Se aceptan como maximo 500 reservas; el resto recibe 409
-- **Medida:** Ventas confirmadas <= 500 en todas las pruebas
+- **Fuente:** 5.000 compradores.
+- **Estimulo:** piden la ultima boleta a la vez.
+- **Artefacto:** reserva atomica en PostgreSQL.
+- **Entorno:** pico de venta de 60 s con la capacidad ya encendida.
+- **Respuesta:** solo se confirman 500 ventas; el resto recibe 409 (agotado).
+- **Medida:** cero ventas por encima de 500.
 
 ## Pendientes
 
 - La disponibilidad (1.000 lecturas por segundo) compite con las reservas en PostgreSQL; evaluar una replica de lectura (confirmar).
-- Duracion de la reserva temporal: propongo 5 min (confirmar).
+- Duracion de la reserva temporal: 5 min (confirmar).
 - Latencia real de la pasarela de pago (se supuso 2 s).
+- Capacidad del pico encendida al menos 15 min antes de cada venta (confirmar, ADR 001).
