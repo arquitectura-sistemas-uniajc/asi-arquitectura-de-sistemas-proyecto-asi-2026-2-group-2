@@ -29,7 +29,7 @@ Pico de referencia: 5.000 compradores intentando comprar 500 boletas en 60 segun
 | RNF-04 | Escalabilidad | Factor de crecimiento soportado | 2 x (10.000 compradores y 1.000 boletas) (confirmar) | Pico duplicado | Prueba de carga con mas replicas | No se pueden hacer eventos mas grandes |
 | RNF-05 | Seguridad | Puertos de base de datos y Redis alcanzables desde internet; secretos en el repositorio | 0 y 0 | Sistema desplegado en AWS | Test-NetConnection, revision del repositorio y de las reglas de red | Fuga de datos de compradores |
 | RNF-06 | Recuperacion | Tiempo de restablecimiento (RTO) y perdida maxima de datos (RPO) | RTO <= 30 min y RPO <= 1 h (confirmar frecuencia del respaldo) | Perdida de la base de datos | Restaurar un respaldo y verificar los datos (evidencias/respaldo_restauracion.md) | Ventas perdidas sin forma de reconstruirlas |
-| RNF-07 | Costo | Costo mensual de la infraestructura | <= 50 USD (confirmar) | Siempre encendido (38,79 USD estimados, confirmar contra evidencias/costos-escenario-A.pdf) y escalado programado (ADR 001, cifra pendiente) | Calculadora de AWS y factura | Se agotan los creditos de la cuenta |
+| RNF-07 | Costo | Costo mensual de la infraestructura | <= 50 USD (confirmar) | Siempre encendido (38,79 USD estimados, fuente: evidencias/costos-escenario-A.pdf) y escalado programado (ADR 001, cifra pendiente) | Calculadora de AWS y factura | Se agotan los creditos de la cuenta |
 | RNF-08 | Observabilidad | Tiempo para detectar un incidente | <= 2 min | Una replica de la API caida | Detener una replica y medir el tiempo hasta la alerta | Se descubre la caida por los compradores |
 
 ## Escenario completo (RNF-02)
